@@ -1,0 +1,23 @@
+# Build output
+/build/
+/.gradle/
+/.kotlin/
+*.apk
+*.aab
+*.idsig
+
+# This computer only
+local.properties
+desktop.ini
+Thumbs.db
+.DS_Store
+*.log
+.idea/
+*.iml
+.vscode/
+
+# Signing keys
+*.jks
+*.keystore
+keystore.properties
+lineage*.bin

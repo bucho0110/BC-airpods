@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 이어폰 한 쌍과 AI를 뜻하는 별 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M41,31 a10.5,10.5 0 1,1 -2,20.8 L39,71 a4.25,4.25 0 0,1 -8.5,0 L30.5,41.5 A10.5,10.5 0 0,1 41,31 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M67,31 a10.5,10.5 0 1,0 2,20.8 L69,71 a4.25,4.25 0 0,0 8.5,0 L77.5,41.5 A10.5,10.5 0 0,0 67,31 Z" />
+    <path
+        android:fillColor="#FCD34D"
+        android:pathData="M54,55 C55.2,62 58,64.8 65,66 C58,67.2 55.2,70 54,77 C52.8,70 50,67.2 43,66 C50,64.8 52.8,62 54,55 Z" />
+</vector>
