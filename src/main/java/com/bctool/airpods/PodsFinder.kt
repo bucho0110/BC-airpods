@@ -129,7 +129,7 @@ class PodsFinder(private val ctx: Context, private val onChange: (String) -> Uni
         val all = (music + call).distinctBy { it.address }
         if (all.isEmpty()) return null
         val soundTo = soundAddresses(all)
-        val infos = all.map { d -> BtDev(d.address, d.name.orEmpty(), d.uuids?.map { it.uuid.toString() }.orEmpty()) }
+        val infos = all.map(::info)
         val pick = MyPods.pick(infos, Prefs.of(ctx).getString(Prefs.TARGET, "").orEmpty(), soundTo) ?: return null
         val dev = all.first { it.address == pick.address }
         if (batteryOf != dev.address) {
@@ -185,20 +185,26 @@ class PodsFinder(private val ctx: Context, private val onChange: (String) -> Uni
         null
     }
 
-    private fun deviceOf(i: Intent): BluetoothDevice? =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            i.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
-        } else {
-            @Suppress("DEPRECATION")
-            i.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
-        }
-
-    private companion object {
-        const val A2DP_ACTIVE_CHANGED = "android.bluetooth.a2dp.profile.action.ACTIVE_DEVICE_CHANGED"
-        const val BATTERY_CHANGED = "android.bluetooth.device.action.BATTERY_LEVEL_CHANGED"
-        const val BATTERY_LEVEL = "android.bluetooth.device.extra.BATTERY_LEVEL"
-        val BLUETOOTH_TYPES = setOf(
+    companion object {
+        private const val A2DP_ACTIVE_CHANGED = "android.bluetooth.a2dp.profile.action.ACTIVE_DEVICE_CHANGED"
+        private const val BATTERY_CHANGED = "android.bluetooth.device.action.BATTERY_LEVEL_CHANGED"
+        private const val BATTERY_LEVEL = "android.bluetooth.device.extra.BATTERY_LEVEL"
+        private val BLUETOOTH_TYPES = setOf(
             AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLUETOOTH_SCO, 26 /* BLE 헤드셋 */, 27 /* BLE 스피커 */
         )
+
+        /** 블루투스 이어폰이 하나라도 연결돼 있는지. 서비스를 켜지 않고 바로 안다. 에어팟인지는 서비스가 가린다 */
+        fun anyHeadset(ctx: Context): Boolean =
+            ctx.getSystemService(AudioManager::class.java).getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { it.type in BLUETOOTH_TYPES }
+
+        fun info(d: BluetoothDevice) = BtDev(d.address, d.name.orEmpty(), d.uuids?.map { it.uuid.toString() }.orEmpty())
+
+        fun deviceOf(i: Intent): BluetoothDevice? =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                i.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                i.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
+            }
     }
 }

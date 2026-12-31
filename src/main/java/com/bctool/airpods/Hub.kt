@@ -1,5 +1,6 @@
 package com.bctool.airpods
 
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.os.Build
@@ -157,12 +158,23 @@ object Cmd {
     const val AAP_RETRY = "com.bctool.airpods.AAP_RETRY"    // 전용 채널 다시 연결
     const val KEY = "com.bctool.airpods.KEY"                // 시스템이 보낸 버튼 신호. value = 키 번호
     const val EXTRA = "value"
+    const val FRONT = "front"                               // 알림을 바로 달아야 하는 방식으로 켬
 
     /** 근처 기기 권한이 없으면 false. 서비스가 없으면 켜면서 전달한다 */
     fun send(ctx: Context, action: String? = null, value: Int = 0): Boolean {
         if (!Access.bluetooth(ctx)) return false
+        val i = Intent(ctx, AirPodsService::class.java).setAction(action).putExtra(EXTRA, value)
+        if (ctx is Activity) {
+            // 화면이 떠 있는 동안에는 알림 없이 켤 수 있다
+            try {
+                ctx.startService(i)
+                return true
+            } catch (e: IllegalStateException) {
+                Hub.log("서비스", "화면이 아직 앞에 있지 않아 알림을 달고 켬")
+            }
+        }
         return try {
-            ctx.startForegroundService(Intent(ctx, AirPodsService::class.java).setAction(action).putExtra(EXTRA, value))
+            ctx.startForegroundService(i.putExtra(FRONT, true))
             true
         } catch (e: Exception) {
             Hub.log("서비스", "시작하지 못함: ${e.javaClass.simpleName} ${e.message}")

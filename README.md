@@ -1,4 +1,4 @@
-# BC-airpods — 갤럭시·안드로이드 폰용 에어팟 앱 · BC v1.0.0
+# BC-airpods — 갤럭시·안드로이드 폰용 에어팟 앱 · BC v1.0.1
 
 [![Release](https://img.shields.io/github/v/release/bucho0110/BC-airpods)](https://github.com/bucho0110/BC-airpods/releases/latest)
 [![Android 10+](https://img.shields.io/badge/Android-10%2B-3DDC84)](#android-버전별-기능)
@@ -56,7 +56,7 @@ Galaxy S25 Ultra(Android 17)와 Galaxy Note10(Android 12)에서 동작을 검증
    ⋮ 메뉴는 설정이 한 번 차단된 뒤에 표시됩니다.
 5. 폰이 앱을 자주 종료하는 경우, **선택 설정 보기**에서 **배터리 사용 제한 풀기**를 실행합니다.
 
-폰을 다시 시작하거나 앱을 업데이트한 뒤에는 앱이 자동으로 시작됩니다.
+에어팟을 연결하면 앱이 자동으로 시작되고, 연결을 끊으면 종료됩니다. 에어팟이 연결되어 있지 않을 때는 알림을 표시하지 않습니다.
 
 ### 설치가 차단되는 경우
 

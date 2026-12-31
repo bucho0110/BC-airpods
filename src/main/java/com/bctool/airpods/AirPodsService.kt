@@ -25,7 +25,8 @@ import android.view.KeyEvent
 import com.bctool.airpods.AirPodsPacketCore.toPods
 
 /**
- * 늘 켜져 있는 서비스. 부품들을 이어 주기만 한다.
+ * 에어팟이 연결된 동안 켜져 있는 서비스. 부품들을 이어 주기만 한다.
+ * 연결이 없으면 알림을 지우고 스스로 꺼진다. 다시 연결되면 RestartReceiver가 켠다.
  * 어느 에어팟인지(PodsFinder) → 배터리·착용(AapClient, 안 되면 BleWatch) → 버튼(MediaKeyRelay) → AI(AssistRouterActivity, AiMic)
  * 상태는 Hub 한곳에 모으고 화면과 알림은 그것만 읽는다.
  */
@@ -43,6 +44,8 @@ class AirPodsService : Service() {
         private const val KEY_WAIT_TRIES = 15           // 0.1초씩
         private const val AFTER_CALL_MS = 1_000L
         private const val SCAN_PATIENCE_MS = 5 * 60_000L
+        private const val PROBE_MS = 3_000L             // 연결 상태를 읽을 때까지 기다리는 한도
+        private const val LINGER_MS = 20_000L           // 연결이 끊긴 뒤 알림 없이 남아 있는 시간. 곧 다시 붙는 일이 많다
 
         @Volatile
         var instance: AirPodsService? = null
@@ -73,6 +76,15 @@ class AirPodsService : Service() {
     private var lastNote = ""
     private var noteMs = 0L
 
+    /** 알림. NONE = 없음, PROBE = 켜지자마자 의무로 단 것(12부터는 10초 안에 떼면 보이지 않음), SHOWN = 에어팟이 연결돼 보이는 것 */
+    private enum class Note { NONE, PROBE, SHOWN }
+
+    private var noteState = Note.NONE
+    private var probeUntil = 0L
+    private var leaving = false
+    private var lastStartId = 0
+    private var frontError = ""
+
     /** 블루투스 상태를 읽을 준비까지 끝남 */
     val ready: Boolean get() = started && finder.ready
 
@@ -84,14 +96,6 @@ class AirPodsService : Service() {
         prefs = Prefs.of(this)
         audio = getSystemService(AudioManager::class.java)
         makeChannels()
-        try {
-            startForeground(NOTE_ID, note(), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
-        } catch (e: Exception) {
-            // 근처 기기 권한이 없거나, 뒤에서 켜는 것이 막힌 때다. 권한을 켜고 앱을 열면 다시 시작한다
-            Hub.log("서비스", "켜지 못함: ${e.javaClass.simpleName} ${e.message}")
-            stopSelf()
-            return
-        }
         started = true
         instance = this
         relay = MediaKeyRelay(this, relayCallback)
@@ -115,6 +119,16 @@ class AirPodsService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (!started) return START_NOT_STICKY
+        lastStartId = startId
+        // 알림을 달기로 하고 켠 것이면 연결을 확인하기 전이라도 먼저 달아야 한다. 안 달면 시스템이 앱을 죽인다
+        if (intent?.getBooleanExtra(Cmd.FRONT, false) == true && noteState == Note.NONE) {
+            if (!goFront(Note.PROBE)) {
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            probeUntil = SystemClock.elapsedRealtime() + PROBE_MS
+            handler.postDelayed({ if (noteState == Note.PROBE) refresh("연결 확인 끝") }, PROBE_MS)
+        }
         val value = intent?.getIntExtra(Cmd.EXTRA, 0) ?: 0
         when (intent?.action) {
             Cmd.ANC -> aap.setAnc(value)
@@ -487,8 +501,52 @@ class AirPodsService : Service() {
                 anc = shot.anc, aapReady = shot.link == AapLink.READY, aapNote = shot.note, claimable = shot.claimable
             )
         }
-        showNote()
+        settle()
         PodsWidget.onState(this)
+    }
+
+    // ---------------- 알림을 달고 떼기 ----------------
+
+    /** 에어팟이 있으면 알림을 보이고, 없으면 알림을 뗀 뒤 할 일이 없을 때 꺼진다 */
+    private fun settle() {
+        val here = pods != null
+        when {
+            here && noteState != Note.SHOWN -> goFront(Note.SHOWN)
+            here -> showNote()
+            noteState == Note.SHOWN -> leaveFront()
+            noteState == Note.PROBE && (finder.ready || !finder.bluetoothOn || SystemClock.elapsedRealtime() >= probeUntil) -> leaveFront()
+        }
+        val idle = !here && noteState == Note.NONE && !Hub.watched && !ble.isRecording && !mic.isOpen
+        if (idle && !leaving) handler.postDelayed(leave, LINGER_MS)
+        if (!idle && leaving) handler.removeCallbacks(leave)
+        leaving = idle
+    }
+
+    /** 그 사이 새로 켜 달라는 요청이 왔으면 시스템이 끄지 않는다 */
+    private val leave = Runnable {
+        leaving = false
+        if (pods == null && !Hub.watched && stopSelfResult(lastStartId)) Hub.log("서비스", "에어팟이 없어 쉼")
+    }
+
+    private fun goFront(next: Note): Boolean = try {
+        lastNote = if (next == Note.SHOWN) noteText().toString() else ""
+        startForeground(NOTE_ID, note(next == Note.SHOWN), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+        noteState = next
+        frontError = ""
+        true
+    } catch (e: Exception) {
+        // 근처 기기 권한이 없거나, 뒤에서 켜는 것이 막힌 때다. 권한을 켜고 앱을 열거나 에어팟이 다시 붙으면 또 해 본다
+        val why = "알림을 달지 못함: ${e.javaClass.simpleName} ${e.message}"
+        if (why != frontError) Hub.log("서비스", why)
+        frontError = why
+        false
+    }
+
+    private fun leaveFront() {
+        handler.removeCallbacks(showNoteNow)
+        noteState = Note.NONE
+        lastNote = ""
+        stopForeground(STOP_FOREGROUND_REMOVE)
     }
 
     private fun deviceNote(f: PodsFinder.Found?): String = when {
@@ -546,23 +604,28 @@ class AirPodsService : Service() {
         val p = u.pods
         val single = p.single
         val cells = if (single != null) listOf("배터리" to single) else listOf("왼쪽" to p.left, "오른쪽" to p.right, "케이스" to p.case)
-        if (cells.all { it.second.pct < 0 }) return (u.device ?: "에어팟 기다리는 중") to (if (u.device == null) u.deviceNote else "버튼: ${u.button}")
+        if (cells.all { it.second.pct < 0 }) return (u.device ?: "에어팟") to "버튼: ${u.button}"
         val mark = if (p.src == Src.BLE) " · 근처 신호(추정)" else ""
         return ((u.device ?: p.model.ifEmpty { "에어팟" }) + mark) to UiText.batteryLine(cells, System.currentTimeMillis())
     }
 
-    private fun note(): Notification {
-        val (title, text) = noteText()
+    private fun note(shown: Boolean): Notification {
+        val (title, text) = if (shown) noteText() else "에어팟" to "연결을 확인하는 중"
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
             .setContentTitle(title).setContentText(text)
             .setContentIntent(open()).setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false)
+            .apply {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    setForegroundServiceBehavior(if (shown) Notification.FOREGROUND_SERVICE_IMMEDIATE else Notification.FOREGROUND_SERVICE_DEFERRED)
+                }
+            }
             .build()
     }
 
     private val showNoteNow = Runnable {
         noteMs = SystemClock.elapsedRealtime()
-        getSystemService(NotificationManager::class.java).notify(NOTE_ID, note())
+        getSystemService(NotificationManager::class.java).notify(NOTE_ID, note(true))
     }
 
     // 값이 잇달아 바뀌어도 알림은 1초에 한 번만 고친다

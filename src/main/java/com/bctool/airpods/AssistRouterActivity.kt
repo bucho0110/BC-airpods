@@ -63,6 +63,7 @@ class AssistRouterActivity : Activity() {
 
     private var source = TEST
     private var fromHeadset = false
+    private var starting = false    // 꺼져 있던 서비스를 방금 켰음
     private var appPackage = ""
     private var steps = emptyList<String>()
     private var index = 0
@@ -112,7 +113,8 @@ class AssistRouterActivity : Activity() {
             fail("열 수 있는 AI 앱이 없음")
             return
         }
-        if (AirPodsService.instance == null) Cmd.send(this)
+        // 이어폰이 없으면 서비스가 할 일이 없다. 켜지 않고 폰 마이크로 바로 부른다
+        starting = AirPodsService.instance == null && PodsFinder.anyHeadset(this) && Cmd.send(this)
         // 길게 누르기는 잠금이 풀리기를 기다리는 동안에도 에어팟에 응답해야 실패로 끝나지 않는다
         if (fromHeadset) AirPodsService.instance?.mic?.open(answer = true) {}
         if (keyguard.isKeyguardLocked) askUnlock() else openMic(SERVICE_WAIT_TRIES)
@@ -156,11 +158,12 @@ class AssistRouterActivity : Activity() {
     private fun openMic(tries: Int) {
         text.text = "AI를 부르는 중"
         val service = AirPodsService.instance
-        if (service?.ready != true && tries > 0 && Access.bluetooth(this)) {
+        if ((if (service == null) starting else !service.ready) && tries > 0 && Access.bluetooth(this)) {
             handler.postDelayed({ openMic(tries - 1) }, 100)
             return
         }
         if (service == null) {
+            Hub.update { it.copy(lastMic = "${Hub.clock()} 에어팟이 연결되지 않아 폰 마이크를 씀") }
             launch()
             return
         }

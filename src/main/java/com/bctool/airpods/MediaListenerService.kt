@@ -9,7 +9,8 @@ import android.service.notification.NotificationListenerService
 class MediaListenerService : NotificationListenerService() {
     override fun onListenerConnected() {
         super.onListenerConnected()
-        AirPodsService.instance?.refresh("알림 접근 켜짐") ?: Cmd.send(this)
+        val running = AirPodsService.instance
+        if (running != null) running.refresh("알림 접근 켜짐") else if (PodsFinder.anyHeadset(this)) Cmd.send(this)
     }
 
     override fun onListenerDisconnected() {

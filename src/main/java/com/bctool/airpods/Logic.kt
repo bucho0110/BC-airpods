@@ -71,6 +71,9 @@ object MyPods {
     fun isMine(d: BtDev, chosen: String): Boolean =
         if (chosen.isNotEmpty()) d.address.equals(chosen, true) else hasAap(d) || named(d)
 
+    /** 막 붙은 기기가 내 에어팟일 수 있는지. 처음 페어링할 때는 전용 서비스 목록이 늦게 와서, 아직 모르면 일단 살펴본다 */
+    fun maybeMine(d: BtDev, chosen: String): Boolean = isMine(d, chosen) || (chosen.isEmpty() && d.uuids.isEmpty())
+
     /** 여러 대면 지금 소리가 나가는 쪽 > 전용 서비스가 있는 쪽 > 이름만 맞는 쪽 */
     fun pick(connected: List<BtDev>, chosen: String, soundTo: Set<String>): BtDev? =
         connected.filter { isMine(it, chosen) }
